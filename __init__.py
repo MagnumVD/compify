@@ -32,19 +32,19 @@ import math
 
 import bpy
 
-from .names import \
+from .utils.names import \
     compify_mat_name, \
     compify_baked_texture_name, \
     MAIN_NODE_NAME, \
     BAKE_IMAGE_NODE_NAME, \
     UV_LAYER_NAME
-from .node_groups import \
+from .utils.node_groups import \
     ensure_footage_group, \
     ensure_camera_project_group, \
     ensure_feathered_square_group
-from .uv_utils import leftmost_u
-from .camera_align import camera_align_register, camera_align_unregister
-from .bake import Baker
+from .utils.uv_utils import leftmost_u
+from .utils.camera_align import camera_align_register, camera_align_unregister
+from .utils.bake import Baker
 
 #========================================================
 
