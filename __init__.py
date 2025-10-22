@@ -37,12 +37,13 @@ from .utils.names import \
     compify_baked_texture_name, \
     MAIN_NODE_NAME, \
     BAKE_IMAGE_NODE_NAME, \
-    UV_LAYER_NAME
+    UV_LAYER_NAME, \
+    UV_MODIFIER_NAME
 from .utils.node_groups import \
     ensure_footage_group, \
     ensure_camera_project_group, \
-    ensure_feathered_square_group
-from .utils.uv_utils import leftmost_u
+    ensure_feathered_square_group, \
+    ensure_lightmap_packer_group
 from .utils.camera_align import camera_align_register, camera_align_unregister
 from .utils.bake import Baker
 
@@ -280,10 +281,19 @@ class CompifyPrepScene(bpy.types.Operator):
             and len(context.scene.compify_config.geo_collection.all_objects) > 0
 
     def execute(self, context):
+        camera = context.scene.compify_config.camera
+        bake_margin = context.scene.compify_config.bake_uv_margin
+        bake_resolution = context.scene.compify_config.bake_image_res
+        
         proxy_collection = context.scene.compify_config.geo_collection
         lights_collection = context.scene.compify_config.lights_collection
         material = ensure_compify_material(context)
+        lightmap_packer_group = ensure_lightmap_packer_group()
 
+        if not bpy.data.collections["Compify Footage"]:
+        geo_collection = bpy.data.collections.new("Compify Footage Geometry")
+        proxy_collection.children.link(geo_collection)
+        
         # Deselect all objects.
         for obj in context.scene.objects:
             obj.select_set(False)
@@ -304,35 +314,30 @@ class CompifyPrepScene(bpy.types.Operator):
                 # Set it up with the footage material.
                 obj.data.materials.clear()
                 obj.data.materials.append(material)
-
-        # UV unwrap the proxy objects.
+                
+        # UV unwrap the proxy object.
         bpy.ops.object.mode_set(mode='EDIT')
         bpy.ops.mesh.select_all(action='SELECT')
-        bpy.ops.uv.smart_project(
-            angle_limit=(math.pi/180)*60, # 60 degrees
-            island_margin=0.001,
-            area_weight=0.0,
-            correct_aspect=False,
-            scale_to_bounds=False,
+        bpy.ops.uv.lightmap_pack(
+            PREF_CONTEXT=ALL_FACES, 
+            PREF_PACK_IN_ONE=True, 
+            PREF_NEW_UVLAYER=False, 
+            PREF_BOX_DIV=12, 
+            PREF_MARGIN_DIV=0.1
         )
         bpy.ops.object.mode_set(mode='OBJECT')
-
-        # We have to do the UV island margins twice, because Blender's
-        # `island_margin` is stupid beyond belief and corresponds to
-        # nothing absolute that we can depend on.  So what we're doing
-        # here is saying, "Hey, what was the actual margin achieved
-        # with `island_margin=0.001`?  Okay, now let's redo it based on
-        # that result."  It's still not 100% precise even with this,
-        # but with a bit of buffer it's close enough.
-        actual_margin = leftmost_u(context.selected_objects, UV_LAYER_NAME)
-        actual_margin_pixels = actual_margin * context.scene.compify_config.bake_image_res
-        target_margin_with_buffer = context.scene.compify_config.bake_uv_margin * (5.0 / 4.0)
-        correction_factor = target_margin_with_buffer / actual_margin_pixels
-        bpy.ops.object.mode_set(mode='EDIT')
-        bpy.ops.uv.select_all(action='SELECT') 
-        bpy.ops.uv.pack_islands(rotate=False, margin = 0.001 * correction_factor)
-        bpy.ops.object.mode_set(mode='OBJECT')
-
+        
+        footage_obj = bpy.data.objects.new("Compify Footage Backdrop")
+        
+        # Add and apply the lightmap packer modifier
+        if not lightmap_packer_group in obj.modifers:
+            uv_modifier = obj.modifiers.new(UV_MODIFIER_NAME, "NODES")
+            obj.modifiers.move(len(obj.modifers)-1, 0)
+            lightmap_packer_group.interface.items_tree['Camera'].default_value = camera
+            lightmap_packer_group.interface.items_tree['Bake UV Margin'].default_value = bake_margin
+            lightmap_packer_group.interface.items_tree['Bake Resolution'].default_value = bake_resolution
+            uv_modifier.node_group = lightmap_packer_group
+            bpy.ops.object.modifier_apply(modifier=UV_MODIFIER_NAME)
         return {'FINISHED'}
 
 
